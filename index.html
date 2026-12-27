@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Happy New Year 2027</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    min-height: 100vh;
+    background: linear-gradient(160deg, #020b2d, #0a2a7a 55%, #1565c0);
+    color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    padding: 80px 16px 30px;
+  }
+  canvas { position: fixed; inset: 0; pointer-events: none; }
+  .page { display: none; position: relative; width: 100%; max-width: 460px; text-align: center; }
+  .page.active { display: block; }
+  h1 { font-size: clamp(2.2rem, 9vw, 3.4rem); text-shadow: 0 0 22px #4fc3f7; margin-bottom: 14px; }
+  h2 { margin-bottom: 18px; }
+  p { color: #cfe4ff; margin-bottom: 24px; }
+  .card {
+    background: rgba(255,255,255,.1);
+    border: 1px solid rgba(144,202,249,.4);
+    border-radius: 18px; padding: 26px;
+    backdrop-filter: blur(8px);
+  }
+  button {
+    font: inherit; font-weight: 600; cursor: pointer;
+    border: 0; border-radius: 30px; padding: 12px 28px;
+    background: #2196f3; color: #fff;
+    box-shadow: 0 4px 16px rgba(33,150,243,.5);
+  }
+  button:hover { background: #42a5f5; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.plain { background: transparent; box-shadow: none; color: #bbdefb; margin-top: 10px; }
+  .corner { position: fixed; top: 16px; left: 16px; z-index: 5; padding: 9px 20px; }
+  input, textarea {
+    font: inherit; width: 100%; margin-bottom: 14px; padding: 12px 14px;
+    border-radius: 12px; border: 2px solid #64b5f6;
+    background: #fff; color: #0d1b3d;
+  }
+  textarea { min-height: 140px; resize: vertical; }
+  .status { min-height: 24px; margin-top: 12px; color: #b3e5fc; }
+  .msg {
+    text-align: left; background: #fff; color: #0d1b3d;
+    border-left: 6px solid #2196f3; border-radius: 12px;
+    padding: 14px; margin-bottom: 12px;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .msg small { display: block; margin-top: 8px; color: #5c6b8a; }
+  hr { border: 0; border-top: 1px solid rgba(144,202,249,.4); margin: 14px 0 20px; }
+  #copyBtn, #shareBtn { margin: 0 4px 6px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+
+<button class="corner" id="loginBtn">Log In</button>
+<button class="corner" id="logoutBtn" hidden>Log Out</button>
+
+<!-- FRONT PAGE -->
+<section class="page active" id="home">
+  <h1>Happy New Year 2027 🎉🎆</h1>
+  <p>Send an anonymous New Year message. No name needed.</p>
+  <button id="openSend">💌 Send Message</button>
+</section>
+
+<!-- SEND PAGE -->
+<section class="page" id="send">
+  <form class="card" id="sendForm">
+    <h2>Your Anonymous Message</h2>
+    <textarea id="text" maxlength="500" placeholder="Write your message here..." required></textarea>
+    <button type="submit" id="sendBtn">Send 🎆</button><br>
+    <button type="button" class="plain" data-home>← Back</button>
+    <div class="status" id="sendStatus"></div>
+  </form>
+</section>
+
+<!-- LOG IN PAGE -->
+<section class="page" id="login">
+  <form class="card" id="loginForm">
+    <h2>Admin Log In</h2>
+    <input id="user" placeholder="Username" autocomplete="username" required>
+    <input id="pass" type="password" placeholder="Password" autocomplete="current-password" required>
+    <button type="submit">Log In</button><br>
+    <button type="button" class="plain" data-home>← Back</button>
+    <div class="status" id="loginStatus"></div>
+  </form>
+</section>
+
+<!-- ADMIN PAGE -->
+<section class="page" id="admin">
+  <div class="card">
+    <h2>Admin Page</h2>
+    <p>Share this link so anyone can send you a message:</p>
+    <input id="shareLink" readonly aria-label="Share link">
+    <button type="button" id="copyBtn">🔗 Copy Link</button>
+    <button type="button" id="shareBtn" hidden>📤 Share</button>
+    <div class="status" id="shareStatus"></div>
+    <hr>
+    <button id="viewBtn">📩 View Messages</button>
+    <div class="status" id="adminStatus"></div>
+    <div id="list"></div>
+  </div>
+</section>
+
+<script type="module">
+// ===== FIREBASE CONFIG =====
+const firebaseConfig = {
+  apiKey: "AIzaSyDuhZ8vLMwFLIWdvv02MU52PgROGHkS0dc",
+  authDomain: "planning-with-ai-68f16.firebaseapp.com",
+  projectId: "planning-with-ai-68f16",
+  storageBucket: "planning-with-ai-68f16.firebasestorage.app",
+  messagingSenderId: "284500822707",
+  appId: "1:284500822707:web:ec071be1172adc62d93ec6"
+};
+const ADMIN_EMAIL = "cte@cte.app";   // username "CTE" signs in as this account
+// ===========================================
+
+const $ = id => document.getElementById(id);
+let store;
+
+{
+  const ready = (async () => {
+    const base = "https://www.gstatic.com/firebasejs/10.12.2/";
+    const [{ initializeApp }, fs, au] = await Promise.all([
+      import(base + "firebase-app.js"),
+      import(base + "firebase-firestore.js"),
+      import(base + "firebase-auth.js")
+    ]);
+    const app = initializeApp(firebaseConfig);
+    const db = fs.getFirestore(app);
+    const auth = au.getAuth(app);
+    await au.setPersistence(auth, au.inMemoryPersistence);
+    return { fs, au, db, auth };
+  })();
+  ready.catch(() => {});   // errors are shown when a button is used
+  store = {
+    async send(text) {
+      const { fs, db } = await ready;
+      await fs.addDoc(fs.collection(db, "messages"), { text, createdAt: fs.serverTimestamp() });
+    },
+    async list() {
+      const { fs, db } = await ready;
+      const q = fs.query(fs.collection(db, "messages"), fs.orderBy("createdAt", "desc"));
+      const snap = await fs.getDocs(q);
+      return snap.docs.map(d => ({ text: d.data().text, time: d.data().createdAt?.toMillis() }));
+    },
+    async login(user, pass) {
+      if (user !== "CTE") throw new Error("bad login");
+      const { au, auth } = await ready;
+      await au.signInWithEmailAndPassword(auth, ADMIN_EMAIL, pass);
+    },
+    async logout() {
+      const { au, auth } = await ready;
+      await au.signOut(auth);
+    }
+  };
+}
+
+function show(page) {
+  document.querySelectorAll(".page").forEach(p => p.classList.toggle("active", p.id === page));
+  $("loginBtn").hidden = page !== "home" && page !== "send";
+  $("logoutBtn").hidden = page !== "admin";
+}
+
+// Share link: opens the website directly on the message form
+const shareUrl = location.href.split("#")[0] + "#send";
+$("shareLink").value = shareUrl;
+if (location.protocol === "file:") {
+  $("shareStatus").textContent = "⚠️ Put the website online first. This link only works on this device.";
+}
+$("copyBtn").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    $("shareStatus").textContent = "✅ Link copied!";
+  } catch {
+    $("shareLink").select();
+    $("shareStatus").textContent = "Press and hold the link to copy it.";
+  }
+};
+if (navigator.share) {
+  $("shareBtn").hidden = false;
+  $("shareBtn").onclick = () =>
+    navigator.share({ title: "Happy New Year 2027 🎉", text: "Send me an anonymous message!", url: shareUrl }).catch(() => {});
+}
+const openFromLink = () => { if (location.hash === "#send") show("send"); };
+addEventListener("hashchange", openFromLink);
+openFromLink();
+
+$("openSend").onclick = () => { $("sendStatus").textContent = ""; show("send"); };
+$("loginBtn").onclick = () => { $("loginStatus").textContent = ""; show("login"); };
+document.querySelectorAll("[data-home]").forEach(b => b.onclick = () => show("home"));
+
+$("sendForm").onsubmit = async e => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (!text) return;
+  $("sendBtn").disabled = true;
+  $("sendStatus").textContent = "Sending...";
+  try {
+    await store.send(text);
+    $("text").value = "";
+    $("sendStatus").textContent = "✅ Message sent! Happy New Year!";
+  } catch {
+    $("sendStatus").textContent = "❌ Could not send. Please try again.";
+  }
+  $("sendBtn").disabled = false;
+};
+
+$("loginForm").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await store.login($("user").value.trim(), $("pass").value);
+    $("loginForm").reset();
+    $("list").replaceChildren();
+    $("adminStatus").textContent = "";
+    show("admin");
+  } catch {
+    $("loginStatus").textContent = "❌ Wrong username or password.";
+  }
+};
+
+$("viewBtn").onclick = async () => {
+  $("adminStatus").textContent = "Loading...";
+  try {
+    const messages = await store.list();
+    $("list").replaceChildren(...messages.map(m => {
+      const box = document.createElement("div");
+      box.className = "msg";
+      box.textContent = m.text;   // textContent keeps sent code from running
+      const when = document.createElement("small");
+      when.textContent = m.time ? new Date(m.time).toLocaleString() : "";
+      box.append(when);
+      return box;
+    }));
+    $("adminStatus").textContent = messages.length ? messages.length + " message(s)" : "No messages yet.";
+  } catch {
+    $("adminStatus").textContent = "❌ Could not load messages.";
+  }
+};
+
+$("logoutBtn").onclick = async () => {
+  await store.logout();
+  $("list").replaceChildren();
+  show("home");
+};
+
+// Fireworks
+const canvas = $("sky"), ctx = canvas.getContext("2d");
+let sparks = [];
+const resize = () => { canvas.width = innerWidth; canvas.height = innerHeight; };
+addEventListener("resize", resize);
+resize();
+function burst() {
+  const x = Math.random() * canvas.width, y = Math.random() * canvas.height * 0.6;
+  const color = `hsl(${185 + Math.random() * 55}, 100%, ${60 + Math.random() * 25}%)`;
+  for (let i = 0; i < 50; i++) {
+    const a = Math.PI * 2 * i / 50, s = 1 + Math.random() * 3;
+    sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, color });
+  }
+}
+function animate() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (const p of sparks) {
+    p.x += p.vx; p.y += p.vy; p.vy += 0.025; p.life -= 0.012;
+    ctx.globalAlpha = Math.max(p.life, 0);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x, p.y, 3, 3);
+  }
+  sparks = sparks.filter(p => p.life > 0);
+  requestAnimationFrame(animate);
+}
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  setInterval(() => { if (!document.hidden) burst(); }, 900);
+  burst();
+  animate();
+}
+</script>
+</body>
+</html>
